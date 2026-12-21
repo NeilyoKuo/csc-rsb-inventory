@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f2342">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RSB備品掃碼">
+  <title>CSC RSB 現場物料庫存管理</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <!-- html5-qrcode: 支援手機後鏡頭 QR Code + Code39 一維條碼雙碼掃描 -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-left">
+      <div class="brand-badge">CSC</div>
+      <div>
+        <h1>RSB 現場備品庫存</h1>
+        <p id="syncStatusText" class="sub-status">尚未連線 API（請至設定填入網址）</p>
+      </div>
+    </div>
+    <button id="btnRefresh" class="icon-btn" title="重新同步" aria-label="重新同步">↻</button>
+  </header>
+
+  <main class="app-main">
+    <!-- TAB 1: 掃碼 / 查詢 -->
+    <section id="tab-scan" class="tab-panel active">
+      <div class="card scanner-card">
+        <div id="scannerContainer" class="scanner-box hidden">
+          <div id="qr-reader"></div>
+          <div class="scanner-controls">
+            <button id="btnToggleTorch" class="btn btn-secondary btn-sm hidden">🔦 手電筒</button>
+            <button id="btnStopScan" class="btn btn-danger btn-sm">✕ 關閉鏡頭</button>
+          </div>
+          <p class="scan-hint">對準標籤右上角 <strong>QR Code</strong> 或上方 <strong>一維條碼</strong></p>
+        </div>
+
+        <button id="btnStartScan" class="btn-scan-hero">
+          <span class="scan-icon">📷</span>
+          <span>開啟後鏡頭掃碼（QR / 條碼）</span>
+        </button>
+
+        <div class="search-bar-wrap">
+          <input id="quickSearchInput" type="search" placeholder="掃碼或輸入料號 / 品名 / 儲位 (如 D51、A2)..." autocomplete="off">
+          <button id="btnQuickLookup" class="btn btn-primary">查詢</button>
+        </div>
+        <div id="quickSearchResults" class="quick-results hidden"></div>
+      </div>
+
+      <!-- KPI 摘要 -->
+      <div class="kpi-grid">
+        <div class="kpi-card" data-filter="all">
+          <span class="kpi-label">總料號數</span>
+          <strong id="kpiTotal">-</strong>
+        </div>
+        <div class="kpi-card kpi-alert" data-filter="low">
+          <span class="kpi-label">現場零庫存</span>
+          <strong id="kpiLow">-</strong>
+        </div>
+        <div class="kpi-card kpi-warn" data-filter="diff">
+          <span class="kpi-label">帳實差異</span>
+          <strong id="kpiDiff">-</strong>
+        </div>
+        <div class="kpi-card" data-filter="uncounted">
+          <span class="kpi-label">待現場初盤</span>
+          <strong id="kpiUncounted">-</strong>
+        </div>
+      </div>
+
+      <!-- 最近掃描紀錄 -->
+      <div class="card">
+        <div class="section-head">
+          <h2>最近查詢 / 掃描</h2>
+        </div>
+        <div id="recentScannedList" class="item-list">
+          <p class="empty-hint">尚無掃描紀錄，點擊上方按鈕即可開始掃碼。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 庫存清單 -->
+    <section id="tab-list" class="tab-panel">
+      <div class="sticky-filter">
+        <input id="listSearchInput" type="search" placeholder="篩選料號、品名、儲位、自訂儲位、設備..." autocomplete="off">
+        <div class="chip-row" id="filterChips">
+          <button class="chip active" data-filter="all">全部</button>
+          <button class="chip chip-danger" data-filter="low">🔴 零庫存</button>
+          <button class="chip chip-warn" data-filter="diff">⚠️ 帳實有差</button>
+          <button class="chip" data-filter="uncounted">📋 待初盤</button>
+          <button class="chip" data-filter="haspo">📄 有請購單</button>
+        </div>
+      </div>
+      <div id="inventoryListCount" class="list-count">載入中...</div>
+      <div id="inventoryList" class="item-list"></div>
+    </section>
+
+    <!-- TAB 3: 異動紀錄 -->
+    <section id="tab-logs" class="tab-panel">
+      <div class="card">
+        <div class="section-head">
+          <h2>近期異動紀錄</h2>
+          <button id="btnReloadLogs" class="btn btn-secondary btn-sm">重新整理</button>
+        </div>
+        <div id="logsList" class="log-list">
+          <p class="empty-hint">尚無異動紀錄。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: 設定 -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="card">
+        <h2>API 連線設定</h2>
+        <div class="form-group">
+          <label for="inputApiUrl">Google Apps Script Web App 網址</label>
+          <input id="inputApiUrl" type="url" placeholder="https://script.google.com/macros/s/xxxx/exec">
+          <small class="help-text">請貼上部署 GAS 後取得的網頁應用程式 URL（以 <code>/exec</code> 結尾）。</small>
+        </div>
+        <div class="form-group">
+          <label for="inputApiKey">存取金鑰（選填，若 GAS 未設 API_KEY 可留空）</label>
+          <input id="inputApiKey" type="password" placeholder="留空表示不啟用">
+        </div>
+        <div class="form-group">
+          <label for="inputOperator">預設操作人員姓名</label>
+          <input id="inputOperator" type="text" placeholder="例如：郭富成">
+        </div>
+        <div class="btn-row">
+          <button id="btnSaveSettings" class="btn btn-primary">儲存並連線同步</button>
+          <button id="btnTestPing" class="btn btn-secondary">測試連線</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>現場快速建檔</h2>
+        <p class="help-text">若現場發現尚未收錄於庫存總表的新料號，可點此手動建檔（掃碼查無料號時也會自動跳出此表單）。</p>
+        <button id="btnOpenQuickAdd" class="btn btn-secondary btn-full">＋ 新增物料建檔</button>
+      </div>
+
+      <div class="card">
+        <h2>資料庫捷徑</h2>
+        <a class="btn btn-secondary btn-full" target="_blank" rel="noopener"
+           href="https://docs.google.com/spreadsheets/d/1UAOtPzxdm1Xv7Nnrm18KrOwRUmjKhWH6nPZSvgQzOXI/edit">
+          📊 開啟 Google 試算表資料庫
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部導覽列 -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-tab="tab-scan">
+      <span class="nav-icon">📷</span>
+      <span>掃碼</span>
+    </button>
+    <button class="nav-item" data-tab="tab-list">
+      <span class="nav-icon">📦</span>
+      <span>庫存</span>
+    </button>
+    <button class="nav-item" data-tab="tab-logs">
+      <span class="nav-icon">📝</span>
+      <span>異動</span>
+    </button>
+    <button class="nav-item" data-tab="tab-settings">
+      <span class="nav-icon">⚙️</span>
+      <span>設定</span>
+    </button>
+  </nav>
+
+  <!-- 物料詳情 & 入出庫盤點彈窗 -->
+  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="detailModal"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <span id="dPartBadge" class="part-pill">575-953-653987</span>
+          <span id="dOldBadge" class="tag-old hidden">含舊品儲位</span>
+        </div>
+        <button class="icon-close" data-close="detailModal" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="dLowStockAlert" class="alert-danger hidden">
+          ⚠️ <strong>現場庫存為 0！</strong>目前現場無備品，請確認是否需要請購補貨。
+        </div>
+
+        <h3 id="dName" class="detail-name">品名規範</h3>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">系統儲位</span>
+            <strong id="dSysLoc">-</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">自訂儲位</span>
+            <strong id="dCustomLoc">-</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">單位 / 使用設備</span>
+            <strong id="dUnitEquip">-</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">請購單編號</span>
+            <strong id="dPoNo">-</strong>
+          </div>
+        </div>
+
+        <div class="stock-compare">
+          <div class="stock-box stock-actual" id="dActualBox">
+            <span>現場實際庫存</span>
+            <strong id="dActualQty">-</strong>
+          </div>
+          <div class="stock-box stock-sys">
+            <span>公司系統帳面庫存</span>
+            <strong id="dSysQty">-</strong>
+          </div>
+        </div>
+
+        <!-- 查看歷史請購單 PDF -->
+        <div class="po-section">
+          <button id="btnTogglePo" class="btn btn-outline btn-full">
+            📄 查看歷史請購單 (<span id="dPoCount">0</span>)
+          </button>
+          <div id="dPoList" class="po-list hidden"></div>
+        </div>
+
+        <!-- 三種現場操作模式 -->
+        <div class="op-panel">
+          <div class="mode-tabs" id="opModeTabs">
+            <button class="mode-btn mode-in active" data-mode="IN">＋ 入庫</button>
+            <button class="mode-btn mode-out" data-mode="OUT">－ 領料</button>
+            <button class="mode-btn mode-count" data-mode="COUNT">＝ 現場盤點</button>
+          </div>
+
+          <div class="qty-row">
+            <button type="button" class="step-btn" id="btnQtyMinus">－</button>
+            <input id="opQtyInput" type="number" inputmode="decimal" min="0" step="1" value="1">
+            <button type="button" class="step-btn" id="btnQtyPlus">＋</button>
+          </div>
+          <p id="opPreviewText" class="op-preview"></p>
+
+          <div class="form-row-2">
+            <input id="opOperator" type="text" placeholder="操作人員">
+            <input id="opNote" type="text" placeholder="備註（選填）">
+          </div>
+
+          <button id="btnSubmitOp" class="btn btn-primary btn-full btn-lg">確認送出異動</button>
+        </div>
+
+        <!-- 編輯儲位 / 請購單編號 / 備註 -->
+        <details class="edit-meta-details">
+          <summary>✏️ 編輯自訂儲位 / 請購單編號 / 備註</summary>
+          <div class="edit-meta-body">
+            <div class="form-row-2">
+              <div class="form-group">
+                <label>自訂儲位</label>
+                <input id="editCustomLoc" type="text" placeholder="例如：A2">
+              </div>
+              <div class="form-group">
+                <label>使用設備</label>
+                <input id="editEquip" type="text" placeholder="使用設備說明">
+              </div>
+            </div>
+            <div class="form-group">
+              <label>請購單編號</label>
+              <input id="editPoNo" type="text" placeholder="例如：11C1L0761 (HH00274)">
+            </div>
+            <div class="form-group">
+              <label>備註</label>
+              <input id="editNote" type="text" placeholder="備註">
+            </div>
+            <button id="btnSaveMeta" class="btn btn-secondary btn-full">儲存物料資訊</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- 現場快速建檔彈窗 -->
+  <div id="createModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="createModal"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>＋ 現場新料號快速建檔</h3>
+        <button class="icon-close" data-close="createModal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="createPoHint" class="alert-info hidden"></div>
+        <div class="form-group">
+          <label>料號（純文字 12 碼）*</label>
+          <input id="cPart" type="text" required placeholder="例如：575953653987">
+        </div>
+        <div class="form-group">
+          <label>品名規範 *</label>
+          <input id="cName" type="text" required placeholder="請輸入品名與規格">
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label>單位</label>
+            <input id="cUnit" type="text" value="PC" placeholder="PC / ST / SET">
+          </div>
+          <div class="form-group">
+            <label>初始現場實際庫存 *</label>
+            <input id="cActualQty" type="number" inputmode="decimal" min="0" value="1">
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label>系統儲位</label>
+            <input id="cSysLoc" type="text" placeholder="例如：W465D51">
+          </div>
+          <div class="form-group">
+            <label>自訂儲位</label>
+            <input id="cCustomLoc" type="text" placeholder="例如：A1">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>使用設備</label>
+          <input id="cEquip" type="text" placeholder="選填">
+        </div>
+        <div class="form-group">
+          <label>請購單編號（選填）</label>
+          <input id="cPoNo" type="text" placeholder="例如：11C1L0761 (HH00274)">
+        </div>
+        <div class="form-group">
+          <label>備註</label>
+          <input id="cNote" type="text" placeholder="選填">
+        </div>
+        <button id="btnSubmitCreate" class="btn btn-primary btn-full btn-lg">建立料號並寫入試算表</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知 -->
+  <div id="toast" class="toast hidden"></div>
+</body>
+</html>
