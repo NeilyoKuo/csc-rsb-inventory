@@ -1,17 +1,26 @@
 /* CSC RSB 現場物料庫存管理 PWA */
 
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycby2JAJDNXbJ9pGJIjfW7Vy3q0_2QEJ1m4qrraMUtfHZ7CqnFTExNxGPMatdMqRJxS4pHA/exec';
+
 const STORAGE_KEYS = {
   API_URL: 'csc_rsb_api_url',
   API_KEY: 'csc_rsb_api_key',
   OPERATOR: 'csc_rsb_operator',
+  ADMIN_MODE: 'csc_rsb_admin_mode',
   CACHE_DATA: 'csc_rsb_cache_v1',
   RECENT: 'csc_rsb_recent_parts'
 };
 
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('admin') === '1') {
+  localStorage.setItem(STORAGE_KEYS.ADMIN_MODE, '1');
+}
+
 const state = {
-  apiUrl: localStorage.getItem(STORAGE_KEYS.API_URL) || '',
+  apiUrl: localStorage.getItem(STORAGE_KEYS.API_URL) || DEFAULT_API_URL,
   apiKey: localStorage.getItem(STORAGE_KEYS.API_KEY) || '',
   operator: localStorage.getItem(STORAGE_KEYS.OPERATOR) || '',
+  adminMode: localStorage.getItem(STORAGE_KEYS.ADMIN_MODE) === '1',
   items: [],
   itemByPart: {},
   poMap: {},
@@ -179,7 +188,7 @@ function itemRowHtml(item) {
           <span class="item-part">${escapeHtml(formatPartDisplay(item.part))}</span>
           ${item.sysLoc ? `<span class="loc-tag ${old ? 'old-loc' : ''}">${escapeHtml(item.sysLoc)}</span>` : ''}
           ${item.customLoc ? `<span class="custom-loc-tag">${escapeHtml(item.customLoc)}</span>` : ''}
-          ${poCnt > 0 ? `<span class="po-tag">📄${poCnt}</span>` : ''}
+          ${state.adminMode && poCnt > 0 ? `<span class="po-tag">📄${poCnt}</span>` : ''}
         </div>
         <div class="item-name">${escapeHtml(item.name)}</div>
       </div>
@@ -369,8 +378,9 @@ function openItemDetail(part) {
   $('dActualQty').textContent = item.actualQty === null ? '待盤' : item.actualQty;
   $('dSysQty').textContent = item.sysQty ?? 0;
 
-  // 歷史請購單 PDF
+  // 歷史請購單 PDF（僅管理者模式顯示）
   const poList = state.poMap[part] || [];
+  $('dPoSection').classList.toggle('hidden', !state.adminMode);
   $('dPoCount').textContent = poList.length;
   const poEl = $('dPoList');
   poEl.classList.add('hidden');
@@ -564,8 +574,12 @@ function openCreateModal(part = '') {
     $('cName').value = [first.name, first.spec].filter(Boolean).join(' ').slice(0, 120);
     if (first.unit) $('cUnit').value = first.unit;
     $('cPoNo').value = poList.map((p) => p.poNo).filter(Boolean).join(' / ');
-    hintEl.innerHTML = `💡 庫存總表查無此料號，但已從<strong>歷史請購參考</strong>自動帶入品名！
-      <br><a href="${escapeHtml(first.pdfUrl)}" target="_blank" rel="noopener">📄 點此開啟歷史請購單（${escapeHtml(first.poNo)}）</a>`;
+    if (state.adminMode) {
+      hintEl.innerHTML = `💡 庫存總表查無此料號，但已從<strong>歷史請購參考</strong>自動帶入品名！
+        <br><a href="${escapeHtml(first.pdfUrl)}" target="_blank" rel="noopener">📄 點此開啟歷史請購單（${escapeHtml(first.poNo)}）</a>`;
+    } else {
+      hintEl.textContent = `💡 庫存總表查無此料號，已自動帶入品名與請購單編號，確認後即可建檔。`;
+    }
     hintEl.classList.remove('hidden');
   } else if (cleanPart) {
     hintEl.textContent = `庫存總表查無料號 ${formatPartDisplay(cleanPart)}，可直接於下方快速建檔。`;
@@ -662,6 +676,23 @@ function initApp() {
   $('inputApiUrl').value = state.apiUrl;
   $('inputApiKey').value = state.apiKey;
   $('inputOperator').value = state.operator;
+  $('toggleAdminMode').checked = state.adminMode;
+
+  function applyAdminVisibility() {
+    $('chipHasPo').classList.toggle('hidden', !state.adminMode);
+    $('adminSheetCard').classList.toggle('hidden', !state.adminMode);
+    $('dPoSection').classList.toggle('hidden', !state.adminMode);
+    renderInventoryList();
+    renderRecentScanned();
+  }
+  applyAdminVisibility();
+
+  $('toggleAdminMode').addEventListener('change', () => {
+    state.adminMode = $('toggleAdminMode').checked;
+    localStorage.setItem(STORAGE_KEYS.ADMIN_MODE, state.adminMode ? '1' : '0');
+    applyAdminVisibility();
+    showToast(state.adminMode ? '已開啟管理者模式（顯示請購單 PDF）' : '已切換為一般員工模式', 'success');
+  });
 
   try {
     const cached = JSON.parse(localStorage.getItem(STORAGE_KEYS.CACHE_DATA) || 'null');
@@ -743,12 +774,15 @@ function initApp() {
 
   // 設定頁
   $('btnSaveSettings').addEventListener('click', async () => {
-    state.apiUrl = $('inputApiUrl').value.trim();
+    state.apiUrl = $('inputApiUrl').value.trim() || DEFAULT_API_URL;
     state.apiKey = $('inputApiKey').value.trim();
     state.operator = $('inputOperator').value.trim();
+    state.adminMode = $('toggleAdminMode').checked;
     localStorage.setItem(STORAGE_KEYS.API_URL, state.apiUrl);
     localStorage.setItem(STORAGE_KEYS.API_KEY, state.apiKey);
     localStorage.setItem(STORAGE_KEYS.OPERATOR, state.operator);
+    localStorage.setItem(STORAGE_KEYS.ADMIN_MODE, state.adminMode ? '1' : '0');
+    applyAdminVisibility();
     await syncAll(false);
   });
 

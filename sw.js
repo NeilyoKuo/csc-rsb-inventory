@@ -1,4 +1,4 @@
-const CACHE_NAME = 'csc-rsb-inv-v1';
+const CACHE_NAME = 'csc-rsb-inv-v2';
 const APP_SHELL = [
   './',
   './index.html',
