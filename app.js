@@ -200,6 +200,46 @@ function itemRowHtml(item) {
   `;
 }
 
+function searchPoFallback(q, limit = 15) {
+  if (!q) return [];
+  const norm = extractPartNumber(q).toLowerCase();
+  const hits = [];
+  for (const [part, list] of Object.entries(state.poMap)) {
+    if (state.itemByPart[part]) continue; // 已在庫存總表的略過
+    const first = list[0];
+    if (!first) continue;
+    const allPoNos = list.map((x) => x.poNo).filter(Boolean).join(' / ');
+    const allFiles = list.map((x) => x.fileName).filter(Boolean).join(' / ');
+    const hay = `${part} ${formatPartDisplay(part)} ${first.name} ${first.spec} ${allPoNos} ${allFiles} ${first.vendor}`.toLowerCase();
+    if (hay.includes(q) || (norm && part.toLowerCase().includes(norm))) {
+      hits.push({ part, first, allPoNos, allFiles, count: list.length });
+      if (hits.length >= limit) break;
+    }
+  }
+  return hits;
+}
+
+function poFallbackRowHtml(hit) {
+  const { part, first, allPoNos, allFiles } = hit;
+  const title = [first.name, first.spec].filter(Boolean).join(' · ');
+  return `
+    <div class="item-row po-fallback-row" data-po-part="${escapeHtml(part)}" style="border-style:dashed;background:#f8fafc;">
+      <div class="item-main">
+        <div class="item-top">
+          <span class="item-part">${escapeHtml(formatPartDisplay(part))}</span>
+          <span class="loc-tag" style="background:#e2e8f0;color:#475569;">歷史請購・未建檔</span>
+          ${allPoNos ? `<span class="po-tag">${escapeHtml(allPoNos)}</span>` : ''}
+        </div>
+        <div class="item-name">${escapeHtml(title || '(無品名)')}</div>
+        ${allFiles ? `<div class="qty-sub" style="margin-top:3px;color:#475569;">📎 檔名：${escapeHtml(allFiles)}</div>` : ''}
+      </div>
+      <div class="item-qty-col">
+        <span class="qty-sub" style="color:#2563eb;font-weight:700;">＋建檔</span>
+      </div>
+    </div>
+  `;
+}
+
 function renderInventoryList() {
   const q = ($('listSearchInput').value || '').trim().toLowerCase();
   const filtered = state.items.filter((it) => {
@@ -212,15 +252,28 @@ function renderInventoryList() {
     return hay.includes(q);
   });
 
-  $('inventoryListCount').textContent = `顯示 ${filtered.length} / ${state.items.length} 筆（依儲位順位排列）`;
+  const poHits = (q && state.activeFilter === 'all') ? searchPoFallback(q, 30) : [];
+  $('inventoryListCount').textContent = poHits.length
+    ? `庫存總表 ${filtered.length} 筆 ＋ 歷史請購未建檔 ${poHits.length}${poHits.length >= 30 ? '+' : ''} 筆`
+    : `顯示 ${filtered.length} / ${state.items.length} 筆（依儲位順位排列）`;
+
   const container = $('inventoryList');
-  if (!filtered.length) {
+  if (!filtered.length && !poHits.length) {
     container.innerHTML = '<p class="empty-hint">沒有符合條件的物料。</p>';
     return;
   }
-  container.innerHTML = filtered.map(itemRowHtml).join('');
-  container.querySelectorAll('.item-row').forEach((el) => {
+
+  let html = filtered.map(itemRowHtml).join('');
+  if (poHits.length) {
+    html += `<div class="list-count" style="margin-top:10px;font-weight:700;color:#334155;">📜 歷史請購紀錄（尚未在庫存總表，點選即可快速建檔）</div>`;
+    html += poHits.map(poFallbackRowHtml).join('');
+  }
+  container.innerHTML = html;
+  container.querySelectorAll('.item-row[data-part]').forEach((el) => {
     el.addEventListener('click', () => openItemDetail(el.dataset.part));
+  });
+  container.querySelectorAll('.po-fallback-row').forEach((el) => {
+    el.addEventListener('click', () => openCreateModal(el.dataset.poPart));
   });
 }
 
@@ -645,14 +698,27 @@ function handleQuickSearchInput() {
     return hay.includes(q) || (norm && it.part.toLowerCase().includes(norm));
   }).slice(0, 6);
 
-  if (!matches.length) {
+  const poHits = searchPoFallback(q, 8);
+
+  if (!matches.length && !poHits.length) {
     box.innerHTML = `<p class="empty-hint">找不到「${escapeHtml(raw)}」，按「查詢」可快速建檔。</p>`;
   } else {
-    box.innerHTML = matches.map(itemRowHtml).join('');
-    box.querySelectorAll('.item-row').forEach((el) => {
+    let html = matches.map(itemRowHtml).join('');
+    if (poHits.length) {
+      html += `<div class="list-count" style="margin-top:8px;font-weight:700;color:#334155;">📜 歷史請購紀錄（未建檔，點選可快速建檔）</div>`;
+      html += poHits.map(poFallbackRowHtml).join('');
+    }
+    box.innerHTML = html;
+    box.querySelectorAll('.item-row[data-part]').forEach((el) => {
       el.addEventListener('click', () => {
         box.classList.add('hidden');
         openItemDetail(el.dataset.part);
+      });
+    });
+    box.querySelectorAll('.po-fallback-row').forEach((el) => {
+      el.addEventListener('click', () => {
+        box.classList.add('hidden');
+        openCreateModal(el.dataset.poPart);
       });
     });
   }
