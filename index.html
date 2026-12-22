@@ -272,14 +272,28 @@
           <button id="btnSubmitOp" class="btn btn-primary btn-full btn-lg">確認送出異動</button>
         </div>
 
-        <!-- 編輯儲位 / 請購單編號 / 備註 -->
+        <!-- 編輯料號 / P/N / 儲位 / 請購單編號 / 備註 -->
         <details class="edit-meta-details">
-          <summary>✏️ 編輯自訂儲位 / 請購單編號 / 備註</summary>
+          <summary>✏️ 編輯 12 碼料號 / P/N / 儲位 / 備註</summary>
           <div class="edit-meta-body">
             <div class="form-row-2">
               <div class="form-group">
+                <label>12 碼中鋼料號</label>
+                <input id="editNewPart" type="text" placeholder="例如：575955462676">
+              </div>
+              <div class="form-group">
+                <label>P/N（原廠零件號）</label>
+                <input id="editPn" type="text" placeholder="例如：10274648">
+              </div>
+            </div>
+            <div class="form-group">
+              <label>品名規範</label>
+              <input id="editName" type="text" placeholder="品名與規格">
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
                 <label>自訂儲位</label>
-                <input id="editCustomLoc" type="text" placeholder="例如：A2">
+                <input id="editCustomLoc" type="text" placeholder="例如：A2 / DH4">
               </div>
               <div class="form-group">
                 <label>使用設備</label>
@@ -311,8 +325,21 @@
       </div>
       <div class="modal-body">
         <div id="createPoHint" class="alert-info hidden"></div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label>所屬設備區</label>
+            <select id="cArea" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:#fff;">
+              <option value="RSB">RSB</option>
+              <option value="RSM">RSM</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>P/N（原廠零件號）</label>
+            <input id="cPn" type="text" placeholder="例如：10274648">
+          </div>
+        </div>
         <div class="form-group">
-          <label>料號（純文字 12 碼）*</label>
+          <label>12 碼料號（無 12 碼時可留空改用 P/N）*</label>
           <input id="cPart" type="text" required placeholder="例如：575953653987">
         </div>
         <div class="form-group">

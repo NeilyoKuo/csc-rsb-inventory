@@ -519,6 +519,9 @@ function openItemDetail(part) {
   updateOpPreview();
 
   // 填入編輯欄位
+  $('editNewPart').value = item.part || '';
+  $('editPn').value = extractPnFromName(item.name || '');
+  $('editName').value = item.name || '';
   $('editCustomLoc').value = item.customLoc || '';
   $('editEquip').value = item.equip || '';
   $('editPoNo').value = item.poNo || '';
@@ -635,28 +638,61 @@ async function submitTransaction() {
   }
 }
 
+function extractPnFromName(name) {
+  const m = String(name || '').match(/P\/N\s*[:：]\s*([A-Za-z0-9._/-]+)/i);
+  return m ? m[1].trim() : '';
+}
+
+function mergePnIntoName(name, pn) {
+  const cleanName = String(name || '').trim();
+  const cleanPn = String(pn || '').trim();
+  if (!cleanPn) return cleanName;
+  if (/P\/N\s*[:：]\s*[A-Za-z0-9._/-]+/i.test(cleanName)) {
+    return cleanName.replace(/P\/N\s*[:：]\s*[A-Za-z0-9._/-]+/i, `P/N:${cleanPn}`);
+  }
+  return cleanName ? `${cleanName} (P/N:${cleanPn})` : `P/N:${cleanPn}`;
+}
+
 async function saveItemMeta() {
   const item = state.currentItem;
   if (!item) return;
+  const oldPart = item.part;
+  const newPart = extractPartNumber($('editNewPart').value) || oldPart;
+  const pnVal = $('editPn').value.trim();
+  const mergedName = mergePnIntoName($('editName').value.trim() || item.name, pnVal);
+
   const btn = $('btnSaveMeta');
   btn.disabled = true;
   btn.textContent = '儲存中...';
   try {
     const res = await apiPost({
       action: 'updateMeta',
-      part: item.part,
+      part: oldPart,
+      newPart: newPart,
+      name: mergedName,
       customLoc: $('editCustomLoc').value.trim(),
       equip: $('editEquip').value.trim(),
       poNo: $('editPoNo').value.trim(),
       note: $('editNote').value.trim()
     });
-    state.itemByPart[item.part] = res.item;
-    const idx = state.items.findIndex((x) => x.part === item.part);
+    const updatedPart = res.item.part;
+    if (updatedPart !== oldPart) {
+      delete state.itemByPart[oldPart];
+      if (state.drawingMap[oldPart]) {
+        state.drawingMap[updatedPart] = (state.drawingMap[updatedPart] || []).concat(state.drawingMap[oldPart]);
+        delete state.drawingMap[oldPart];
+      }
+      state.recentParts = state.recentParts.map((p) => (p === oldPart ? updatedPart : p));
+      localStorage.setItem(STORAGE_KEYS.RECENT, JSON.stringify(state.recentParts));
+    }
+    state.itemByPart[updatedPart] = res.item;
+    const idx = state.items.findIndex((x) => x.part === oldPart);
     if (idx >= 0) state.items[idx] = res.item;
     renderKPIs();
     renderInventoryList();
-    openItemDetail(item.part);
-    showToast('已更新物料資訊', 'success');
+    renderRecentScanned();
+    openItemDetail(updatedPart);
+    showToast(updatedPart !== oldPart ? `已更新料號為 ${formatPartDisplay(updatedPart)}` : '已更新物料資訊', 'success');
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -667,6 +703,8 @@ async function saveItemMeta() {
 
 function openCreateModal(part = '') {
   const cleanPart = extractPartNumber(part);
+  $('cArea').value = state.activeFilter === 'rsm' ? 'RSM' : 'RSB';
+  $('cPn').value = '';
   $('cPart').value = cleanPart;
   $('cName').value = '';
   $('cUnit').value = 'PC';
@@ -702,10 +740,13 @@ function openCreateModal(part = '') {
 }
 
 async function submitCreate() {
-  const part = extractPartNumber($('cPart').value);
-  const name = $('cName').value.trim();
+  const pn = $('cPn').value.trim();
+  const part = extractPartNumber($('cPart').value || pn);
+  const rawName = $('cName').value.trim();
+  const name = mergePnIntoName(rawName, pn);
+  const area = $('cArea').value || 'RSB';
   if (!part || !name) {
-    showToast('料號與品名規範為必填欄位', 'error');
+    showToast('料號（或 P/N）與品名規範為必填欄位', 'error');
     return;
   }
   const btn = $('btnSubmitCreate');
@@ -714,6 +755,7 @@ async function submitCreate() {
   try {
     const res = await apiPost({
       action: 'create',
+      area,
       part,
       name,
       unit: $('cUnit').value.trim() || 'PC',
