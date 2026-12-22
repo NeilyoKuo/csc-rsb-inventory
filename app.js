@@ -34,7 +34,7 @@ const state = {
   torchOn: false
 };
 
-// ===== 第一階段確認之條碼擷取規則 =====
+// ===== 條碼擷取規則（支援 QR Code 含儲位尾碼如 575955462676W465D5B 與 Code39） =====
 function extractPartNumber(raw) {
   if (!raw) return '';
   let s = String(raw).trim();
@@ -43,17 +43,16 @@ function extractPartNumber(raw) {
     s = m[1];
   }
   s = s.trim().replace(/-/g, '').replace(/\s+/g, '').toUpperCase();
-  // CSC 標籤 QR Code 的 ms= 會將 12 碼料號與儲位接在一起（例：575955462676W465D5B）
-  const partPrefix = s.match(/^(\d{12})[A-Z]/);
-  if (partPrefix) {
-    return partPrefix[1];
+  // 若中鋼 QR Code 在 12 碼料號後緊接儲位代號（如 575955462676W465D5B），取前 12 碼料號
+  const m12 = s.match(/^(\d{11}[0-9A-Z])[A-Z]/);
+  if (m12 && s.length > 12) {
+    return m12[1];
   }
   return s;
 }
 
-// 判斷是否為標籤底部的純儲位條碼（例：W465D5B），避免掃碼時誤判為料號
-function isStorageBinBarcode(code) {
-  return /^W\d{3}[A-Z0-9]{2,6}$/i.test(String(code || '').trim());
+function isBinBarcode(code) {
+  return /^W\d{3}D[0-9A-Z]{2}$/i.test(String(code || '').trim());
 }
 
 function formatPartDisplay(part) {
@@ -360,16 +359,24 @@ async function startScanner() {
       },
       async (decodedText) => {
         if (!state.scanning) return;
-        const part = extractPartNumber(decodedText);
-        if (!part || isStorageBinBarcode(part)) {
-          showToast(`偵測到儲位條碼（${part || decodedText.trim()}），請改掃上方條碼或右上角 QR Code`, 'info');
-          return;
-        }
         state.scanning = false;
         beepSuccess();
         await stopScanner();
-        showToast(`已掃描料號：${formatPartDisplay(part)}`, 'success');
-        handleLookupPart(part);
+        const code = extractPartNumber(decodedText);
+        // 若掃到標籤下方儲位條碼（例如 W465D5B），直接切換到庫存清單篩選該儲位
+        if (isBinBarcode(code)) {
+          $('listSearchInput').value = code;
+          state.activeFilter = 'all';
+          document.querySelectorAll('#filterChips .chip').forEach((c) => {
+            c.classList.toggle('active', c.dataset.filter === 'all');
+          });
+          renderInventoryList();
+          switchTab('tab-list');
+          showToast(`已掃描儲位條碼：${code}，顯示該儲位物料`, 'success');
+          return;
+        }
+        showToast(`已掃描料號：${formatPartDisplay(code)}`, 'success');
+        handleLookupPart(code);
       },
       () => {}
     );
