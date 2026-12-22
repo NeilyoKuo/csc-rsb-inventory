@@ -42,7 +42,18 @@ function extractPartNumber(raw) {
   if (m && m[1]) {
     s = m[1];
   }
-  return s.trim().replace(/-/g, '').replace(/\s+/g, '').toUpperCase();
+  s = s.trim().replace(/-/g, '').replace(/\s+/g, '').toUpperCase();
+  // CSC 標籤 QR Code 的 ms= 會將 12 碼料號與儲位接在一起（例：575955462676W465D5B）
+  const partPrefix = s.match(/^(\d{12})[A-Z]/);
+  if (partPrefix) {
+    return partPrefix[1];
+  }
+  return s;
+}
+
+// 判斷是否為標籤底部的純儲位條碼（例：W465D5B），避免掃碼時誤判為料號
+function isStorageBinBarcode(code) {
+  return /^W\d{3}[A-Z0-9]{2,6}$/i.test(String(code || '').trim());
 }
 
 function formatPartDisplay(part) {
@@ -349,10 +360,14 @@ async function startScanner() {
       },
       async (decodedText) => {
         if (!state.scanning) return;
+        const part = extractPartNumber(decodedText);
+        if (!part || isStorageBinBarcode(part)) {
+          showToast(`偵測到儲位條碼（${part || decodedText.trim()}），請改掃上方條碼或右上角 QR Code`, 'info');
+          return;
+        }
         state.scanning = false;
         beepSuccess();
         await stopScanner();
-        const part = extractPartNumber(decodedText);
         showToast(`已掃描料號：${formatPartDisplay(part)}`, 'success');
         handleLookupPart(part);
       },
