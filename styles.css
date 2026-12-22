@@ -322,6 +322,13 @@ input:focus {
   background: #ecfdf5;
   color: #047857;
 }
+.dwg-tag {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #e0f2fe;
+  color: #0369a1;
+}
 .item-name {
   font-size: 13px;
   color: #334155;

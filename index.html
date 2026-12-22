@@ -92,6 +92,7 @@
           <button class="chip chip-danger" data-filter="low">🔴 零庫存</button>
           <button class="chip chip-warn" data-filter="diff">⚠️ 帳實有差</button>
           <button class="chip" data-filter="uncounted">📋 待初盤</button>
+          <button class="chip" data-filter="hasdwg">📐 有圖面</button>
           <button id="chipHasPo" class="chip hidden" data-filter="haspo">📄 有請購單</button>
         </div>
       </div>
@@ -228,6 +229,14 @@
             <span>公司系統帳面庫存</span>
             <strong id="dSysQty">-</strong>
           </div>
+        </div>
+
+        <!-- 查看相關圖面（員工模式與管理者模式皆顯示） -->
+        <div id="dDrawingSection" class="po-section">
+          <button id="btnToggleDrawing" class="btn btn-outline btn-full">
+            📐 查看相關圖面 (<span id="dDrawingCount">0</span>)
+          </button>
+          <div id="dDrawingList" class="po-list hidden"></div>
         </div>
 
         <!-- 查看歷史請購單 PDF（僅管理者模式顯示） -->

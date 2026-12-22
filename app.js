@@ -24,6 +24,7 @@ const state = {
   items: [],
   itemByPart: {},
   poMap: {},
+  drawingMap: {},
   recentLogs: [],
   recentParts: JSON.parse(localStorage.getItem(STORAGE_KEYS.RECENT) || '[]'),
   activeFilter: 'all',
@@ -146,6 +147,7 @@ function hydrateData(data) {
   state.itemByPart = {};
   state.items.forEach((it) => { state.itemByPart[it.part] = it; });
   state.poMap = data.poMap || {};
+  state.drawingMap = data.drawingMap || {};
   state.recentLogs = data.recentLogs || [];
   renderKPIs();
   renderInventoryList();
@@ -190,6 +192,7 @@ function itemRowHtml(item) {
   const low = isLowStock(item);
   const old = hasOldBin(item.sysLoc);
   const poCnt = (state.poMap[item.part] || []).length;
+  const dwgCnt = (state.drawingMap[item.part] || []).length;
   const actText = item.actualQty === null ? '待盤' : item.actualQty;
   return `
     <div class="item-row ${low ? 'low-stock' : ''}" data-part="${escapeHtml(item.part)}">
@@ -198,6 +201,7 @@ function itemRowHtml(item) {
           <span class="item-part">${escapeHtml(formatPartDisplay(item.part))}</span>
           ${item.sysLoc ? `<span class="loc-tag ${old ? 'old-loc' : ''}">${escapeHtml(item.sysLoc)}</span>` : ''}
           ${item.customLoc ? `<span class="custom-loc-tag">${escapeHtml(item.customLoc)}</span>` : ''}
+          ${dwgCnt > 0 ? `<span class="dwg-tag">📐${dwgCnt}</span>` : ''}
           ${state.adminMode && poCnt > 0 ? `<span class="po-tag">📄${poCnt}</span>` : ''}
         </div>
         <div class="item-name">${escapeHtml(item.name)}</div>
@@ -256,6 +260,7 @@ function renderInventoryList() {
     if (state.activeFilter === 'low' && !isLowStock(it)) return false;
     if (state.activeFilter === 'diff' && !isDiffItem(it)) return false;
     if (state.activeFilter === 'uncounted' && it.actualQty !== null) return false;
+    if (state.activeFilter === 'hasdwg' && !(state.drawingMap[it.part] && state.drawingMap[it.part].length)) return false;
     if (state.activeFilter === 'haspo' && !(state.poMap[it.part] && state.poMap[it.part].length)) return false;
     if (!q) return true;
     const hay = `${it.part} ${formatPartDisplay(it.part)} ${it.name} ${it.sysLoc} ${it.customLoc} ${it.equip} ${it.poNo || ''} ${it.note}`.toLowerCase();
@@ -452,6 +457,28 @@ function openItemDetail(part) {
   $('dActualBox').classList.toggle('danger', low);
   $('dActualQty').textContent = item.actualQty === null ? '待盤' : item.actualQty;
   $('dSysQty').textContent = item.sysQty ?? 0;
+
+  // 相關圖面（員工模式與管理者模式皆顯示）
+  const dwgList = state.drawingMap[part] || [];
+  $('dDrawingCount').textContent = dwgList.length;
+  const dwgEl = $('dDrawingList');
+  dwgEl.classList.add('hidden');
+  if (!dwgList.length) {
+    dwgEl.innerHTML = '<p class="empty-hint">此料號目前尚未連結雲端圖面。</p>';
+  } else {
+    dwgEl.innerHTML = dwgList.map((d) => `
+      <div class="po-card">
+        <div class="po-card-title">${escapeHtml(d.fileName)} ${d.fileType ? `<span class="dwg-tag">${escapeHtml(d.fileType)}</span>` : ''}</div>
+        <div class="po-card-meta">
+          資料夾：${escapeHtml(d.folder || '-')}<br>
+          ${d.matchReason ? `依據：${escapeHtml(d.matchReason)}` : ''}
+        </div>
+        <a class="btn btn-primary btn-sm btn-full" href="${escapeHtml(d.url)}" target="_blank" rel="noopener">
+          📐 開啟雲端圖面
+        </a>
+      </div>
+    `).join('');
+  }
 
   // 歷史請購單 PDF（僅管理者模式顯示）
   const poList = state.poMap[part] || [];
@@ -849,6 +876,7 @@ function initApp() {
   $('opQtyInput').addEventListener('input', updateOpPreview);
   $('btnSubmitOp').addEventListener('click', submitTransaction);
   $('btnSaveMeta').addEventListener('click', saveItemMeta);
+  $('btnToggleDrawing').addEventListener('click', () => $('dDrawingList').classList.toggle('hidden'));
   $('btnTogglePo').addEventListener('click', () => $('dPoList').classList.toggle('hidden'));
 
   // 快速建檔
