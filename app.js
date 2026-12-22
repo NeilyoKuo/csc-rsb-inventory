@@ -188,9 +188,14 @@ function renderKPIs() {
   $('kpiUncounted').textContent = uncounted;
 }
 
+function isRsmItem(item) {
+  return String(item.status || '').includes('RSM') || /^RSM\b/i.test(String(item.equip || '').trim());
+}
+
 function itemRowHtml(item) {
   const low = isLowStock(item);
   const old = hasOldBin(item.sysLoc);
+  const rsm = isRsmItem(item);
   const poCnt = (state.poMap[item.part] || []).length;
   const dwgCnt = (state.drawingMap[item.part] || []).length;
   const actText = item.actualQty === null ? '待盤' : item.actualQty;
@@ -198,9 +203,10 @@ function itemRowHtml(item) {
     <div class="item-row ${low ? 'low-stock' : ''}" data-part="${escapeHtml(item.part)}">
       <div class="item-main">
         <div class="item-top">
+          ${rsm ? '<span class="area-rsm">RSM</span>' : ''}
           <span class="item-part">${escapeHtml(formatPartDisplay(item.part))}</span>
           ${item.sysLoc ? `<span class="loc-tag ${old ? 'old-loc' : ''}">${escapeHtml(item.sysLoc)}</span>` : ''}
-          ${item.customLoc ? `<span class="custom-loc-tag">${escapeHtml(item.customLoc)}</span>` : ''}
+          ${item.customLoc && item.customLoc !== item.sysLoc ? `<span class="custom-loc-tag">${escapeHtml(item.customLoc)}</span>` : ''}
           ${dwgCnt > 0 ? `<span class="dwg-tag">📐${dwgCnt}</span>` : ''}
           ${state.adminMode && poCnt > 0 ? `<span class="po-tag">📄${poCnt}</span>` : ''}
         </div>
@@ -257,6 +263,8 @@ function poFallbackRowHtml(hit) {
 function renderInventoryList() {
   const q = ($('listSearchInput').value || '').trim().toLowerCase();
   const filtered = state.items.filter((it) => {
+    if (state.activeFilter === 'rsb' && isRsmItem(it)) return false;
+    if (state.activeFilter === 'rsm' && !isRsmItem(it)) return false;
     if (state.activeFilter === 'low' && !isLowStock(it)) return false;
     if (state.activeFilter === 'diff' && !isDiffItem(it)) return false;
     if (state.activeFilter === 'uncounted' && it.actualQty !== null) return false;

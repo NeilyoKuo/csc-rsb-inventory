@@ -20,7 +20,7 @@
     <div class="header-left">
       <div class="brand-badge">CSC</div>
       <div>
-        <h1>RSB 現場備品庫存</h1>
+        <h1>RSB / RSM 現場備品庫存</h1>
         <p id="syncStatusText" class="sub-status">正在同步最新庫存...</p>
       </div>
     </div>
@@ -89,6 +89,8 @@
         <input id="listSearchInput" type="search" placeholder="篩選料號、品名、儲位、自訂儲位、設備..." autocomplete="off">
         <div class="chip-row" id="filterChips">
           <button class="chip active" data-filter="all">全部</button>
+          <button class="chip" data-filter="rsb">🔵 RSB</button>
+          <button class="chip" data-filter="rsm">🟠 RSM</button>
           <button class="chip chip-danger" data-filter="low">🔴 零庫存</button>
           <button class="chip chip-warn" data-filter="diff">⚠️ 帳實有差</button>
           <button class="chip" data-filter="uncounted">📋 待初盤</button>
