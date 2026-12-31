@@ -358,49 +358,78 @@ async function startScanner() {
         Html5QrcodeSupportedFormats.CODE_128,
         Html5QrcodeSupportedFormats.EAN_13
       ],
+      experimentalFeatures: {
+        useBarCodeDetectorIfSupported: true
+      },
       verbose: false
     });
   }
 
+  const onScanSuccess = async (decodedText) => {
+    if (!state.scanning) return;
+    state.scanning = false;
+    beepSuccess();
+    await stopScanner();
+    const code = extractPartNumber(decodedText);
+    // 若掃到標籤下方儲位條碼（例如 W465D5B），直接切換到庫存清單篩選該儲位
+    if (isBinBarcode(code)) {
+      $('listSearchInput').value = code;
+      state.activeFilter = 'all';
+      document.querySelectorAll('#filterChips .chip').forEach((c) => {
+        c.classList.toggle('active', c.dataset.filter === 'all');
+      });
+      renderInventoryList();
+      switchTab('tab-list');
+      showToast(`已掃描儲位條碼：${code}，顯示該儲位物料`, 'success');
+      return;
+    }
+    showToast(`已掃描料號：${formatPartDisplay(code)}`, 'success');
+    handleLookupPart(code);
+  };
+
+  const baseConfig = {
+    fps: 15,
+    qrbox: (w, h) => ({
+      width: Math.floor(w * 0.9),
+      height: Math.floor(Math.min(h * 0.65, 280))
+    })
+  };
+
   try {
-    await state.scanner.start(
-      { facingMode: 'environment' },
-      {
-        fps: 12,
-        qrbox: (w, h) => ({ width: Math.floor(w * 0.85), height: Math.floor(Math.min(h * 0.5, 220)) }),
-        aspectRatio: 1.33
-      },
-      async (decodedText) => {
-        if (!state.scanning) return;
-        state.scanning = false;
-        beepSuccess();
-        await stopScanner();
-        const code = extractPartNumber(decodedText);
-        // 若掃到標籤下方儲位條碼（例如 W465D5B），直接切換到庫存清單篩選該儲位
-        if (isBinBarcode(code)) {
-          $('listSearchInput').value = code;
-          state.activeFilter = 'all';
-          document.querySelectorAll('#filterChips .chip').forEach((c) => {
-            c.classList.toggle('active', c.dataset.filter === 'all');
-          });
-          renderInventoryList();
-          switchTab('tab-list');
-          showToast(`已掃描儲位條碼：${code}，顯示該儲位物料`, 'success');
-          return;
-        }
-        showToast(`已掃描料號：${formatPartDisplay(code)}`, 'success');
-        handleLookupPart(code);
-      },
-      () => {}
-    );
+    try {
+      await state.scanner.start(
+        { facingMode: 'environment' },
+        {
+          ...baseConfig,
+          videoConstraints: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
+        },
+        onScanSuccess,
+        () => {}
+      );
+    } catch (_) {
+      // 若裝置不支援高解析度 videoConstraints，自動退回標準後鏡頭啟動
+      await state.scanner.start(
+        { facingMode: 'environment' },
+        { ...baseConfig, aspectRatio: 1.33 },
+        onScanSuccess,
+        () => {}
+      );
+    }
     state.scanning = true;
 
-    // 檢查是否支援手電筒
+    // 嘗試啟用連續自動對焦與檢查手電筒
     try {
       const caps = state.scanner.getRunningTrackCameraCapabilities();
       if (caps && caps.torchFeature && caps.torchFeature().isSupported()) {
         $('btnToggleTorch').classList.remove('hidden');
       }
+    } catch (_) {}
+    try {
+      await state.scanner.applyVideoConstraints({ advanced: [{ focusMode: 'continuous' }] });
     } catch (_) {}
   } catch (err) {
     showToast('無法開啟後鏡頭：' + (err.message || err), 'error');
